@@ -783,14 +783,16 @@ def table_budget(output: Output, ledger: Ledger, cells: dict[str, pd.DataFrame])
             return "--"
         return configuration + ("$^{\\dagger}$" if tie is True else "")
 
+    # Each backbone is a group row rather than a column: with a backbone column the
+    # table was 21 cm wide, against a 15 cm text width (logging §148).
     rows, breaks, previous = [], [], None
-    for index, record in joined.iterrows():
+    for _, record in joined.iterrows():
         if record["backbone"] != previous:
-            breaks.append(index)
+            breaks.append(len(rows))
+            rows.append([f"\\multicolumn{{6}}{{l}}{{{BACKBONES[record['backbone']]}}}"])
             previous = record["backbone"]
         rows.append(
             [
-                BACKBONES[record["backbone"]] if index in breaks else "",
                 str(record["budget"]),
                 named(record["configuration_beir"], record["tie_beir"]),
                 percent(record["retention_beir"]),
@@ -800,13 +802,13 @@ def table_budget(output: Output, ledger: Ledger, cells: dict[str, pd.DataFrame])
             ]
         )
     latex = latex_table(
-        ["Backbone", "Budget (B)", "Configuration", "Ret. (\\%)", "nDCG@10", "Configuration", "Ret. (\\%)"],
+        ["$B$", "Configuration", "Ret. (\\%)", "nDCG@10", "Configuration", "Ret. (\\%)"],
         rows,
-        "lrlrrlr",
-        groups=[("", 2), ("BEIR", 3), ("Impresso", 2)],
+        "rlrrlr",
+        groups=[("", 1), ("BEIR", 3), ("Impresso", 2)],
         midrule_before=breaks,
         notes=[
-            "T9: best configuration by mean nDCG@10 among those at or under each budget in bytes per vector, with its retention; mean over the set's tasks.",
+            "T9: best configuration by mean nDCG@10 among those at or under each budget B (bytes per vector), with its retention; mean over the set's tasks.",
             f"dagger: tie, the runner-up (in T9.csv) is within {TIE} points of mean nDCG@10.",
         ],
     )
@@ -871,19 +873,20 @@ def table_impresso(output: Output, impresso: pd.DataFrame, impresso_r5: pd.DataF
     ndcg = analysis.baselines(impresso)
     recall = analysis.baselines(impresso_r5)
     backbones = [b for b in BACKBONES if b in ndcg.columns]
-    rows = []
-    for task in list(IMPRESSO_TASKS) + ["mean"]:
-        line = [IMPRESSO_TASKS.get(task, "Mean")]
-        for backbone in backbones:
-            line += [score(ndcg.loc[task, backbone]), score(recall.loc[task, backbone])]
-        rows.append(line)
+    # The two metrics are row blocks, not column pairs: ten score columns were 18.5 cm
+    # wide, against a 15 cm text width (logging §148).
+    rows, breaks = [], []
+    for metric, table in (("nDCG@10", ndcg), ("R@5", recall)):
+        breaks.append(len(rows))
+        rows.append([f"\\multicolumn{{{len(backbones) + 1}}}{{l}}{{{metric}}}"])
+        for task in list(IMPRESSO_TASKS) + ["mean"]:
+            rows.append([IMPRESSO_TASKS.get(task, "Mean")] + [score(table.loc[task, backbone]) for backbone in backbones])
     latex = latex_table(
-        ["Task"] + ["nDCG@10", "R@5"] * len(backbones),
+        ["Task"] + [BACKBONES[b] for b in backbones],
         rows,
-        "l" + "rr" * len(backbones),
-        groups=[("", 1)] + [(BACKBONES[b], 2) for b in backbones],
-        midrule_before=[len(IMPRESSO_TASKS)],
-        notes=["T11: Impresso fp32 baselines per task (x100). Cross-lingual = English queries; same-language = queries in the document language."],
+        "l" + "r" * len(backbones),
+        midrule_before=breaks,
+        notes=["T11: Impresso fp32 baselines per task (x100), nDCG@10 and R@5. Cross-lingual = English queries; same-language = queries in the document language."],
     )
     data = pd.concat({"ndcg_at_10": ndcg, "recall_at_5": recall}, axis=1)
     output.table("T11", latex, data)
@@ -997,7 +1000,9 @@ def select(cells: pd.DataFrame, dr_method: str, dim: int, quant: str) -> pd.Data
 
 def table_task_types(output: Output, ledger: Ledger, beir: pd.DataFrame, types: pd.DataFrame) -> None:
     """T13: retention of the reference configurations per task type, next to BEIR."""
-    sets = {"BEIR": beir, **{t: types[types["task_type"] == t] for t in TASK_TYPES}}
+    # Columns in the thesis-wide evaluation order: STS, other non-retrieval, then
+    # standard retrieval (supervisor feedback 26.11, logging §166).
+    sets = {**{t: types[types["task_type"] == t] for t in TASK_TYPES}, "BEIR": beir}
     n_tasks = {name: int(frame["n_tasks"].max()) for name, frame in sets.items()}
     rows, data = [], []
     for name, (dr_method, dim, quant) in REFERENCE.items():
@@ -1021,7 +1026,9 @@ def table_task_types(output: Output, ledger: Ledger, beir: pd.DataFrame, types: 
     )
     output.table("T13", latex, pd.DataFrame(data))
     types.to_csv(output.out / "tables" / "T13_cells.csv", index=False)
-    for column, cells in sets.items():
+    # Ledger in the earlier order (BEIR first), so numbers.tex keeps its line order.
+    for column in ("BEIR", *TASK_TYPES):
+        cells = sets[column]
         source = FILES["beir"] if column == "BEIR" else FILES["nonretrieval"]
         filter_ = FILTERS["beir"] if column == "BEIR" else FILTERS["nonretrieval"]
         for name, (dr_method, dim, quant) in TASK_TYPE_LEDGER.items():
