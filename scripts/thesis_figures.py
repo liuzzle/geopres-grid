@@ -1623,11 +1623,13 @@ def figure_budget(cells: pd.DataFrame):
         axis.set_ylabel("Retention (%)")
     from matplotlib.lines import Line2D
 
-    handles = [Line2D([], [], color=INK, marker=MARKERS[m], linestyle="none", label=DR_LONG[m]) for m in DR if m != "none"]
-    handles.append(Line2D([], [], color=INK, marker="*", markersize=9, markerfacecolor="white", linestyle="none", label="fp32 baseline"))
-    handles.append(Line2D([], [], color=INK, marker="o", markerfacecolor="white", linestyle="none", label="fp16 and int8 at native $d$"))
-    handles.append(Line2D([], [], color=LIGHT, marker="o", markersize=3, linestyle="none", label="every configuration"))
-    legend_axis.legend(handles=handles, loc="center left", title="Line: no cheaper configuration scores higher.\nRight axis: nDCG@10 of that backbone.", title_fontsize=7.5, alignment="left")
+    n_configurations = cells.groupby("backbone").size().max()
+    handles = [Line2D([], [], color=INK, marker=MARKERS["none"], markersize=7, linestyle="none", label="Full (native $d$), quantized")]
+    handles += [Line2D([], [], color=INK, marker=MARKERS[m], linestyle="none", label=DR_LONG[m]) for m in ("pca", "pca_ror")]
+    handles.append(Line2D([], [], color=INK, marker="*", markersize=9, markerfacecolor="white", linestyle="none", label="Full / fp32 (baseline)"))
+    handles.append(Line2D([], [], color=INK, marker="o", markerfacecolor="white", linestyle="none", label="Full / fp16 and Full / int8"))
+    handles.append(Line2D([], [], color=LIGHT, marker="o", markersize=3, linestyle="none", label=f"all {n_configurations} configurations"))
+    legend_axis.legend(handles=handles, loc="center left", title="Line: best configuration at or below each size\nRight axis: backbone's nDCG@10", title_fontsize=7.5, alignment="left")
     return figure
 
 
